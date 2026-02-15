@@ -1,4 +1,16 @@
 {
   "name": "InventoryManager",
-  "displayName": "InventoryManager"
+  "displayName": "InventoryManager",
+  "extra": {
+    "eas": {
+      "projectId": "84a6e27e-1869-46ec-914c-58d0d05fd27a"
+    }
+  },
+  "android": {
+      "package": "com.haroon.inventorymanager",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
+      }
+    }
 }
