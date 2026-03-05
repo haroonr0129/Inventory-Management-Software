@@ -1,11 +1,15 @@
 export interface InventoryItem {
   id: number;
   name: string;
-  costPrice: number;    // New: Buying price (Weighted Average)
-  sellingPrice: number; // New: Selling price
+  costPrice: number;
+  sellingPrice: number;
   quantity: number;
   unit: string;
-  allowSaleByPrice: number; // 0 or 1
+  category: string;
+  allowSaleByPrice: number; 
+  isDeleted?: number;
+  createdAt: string; // NEW: Track when product was added
+  updatedAt: string; // NEW: Track when stock/price was last changed
 }
 
 export interface Sale {
@@ -13,15 +17,17 @@ export interface Sale {
   itemId: number;
   itemName: string;
   quantitySold: number;
-  totalPrice: number;     // Total Revenue for this sale
-  costPriceAtSale: number;// New: Cost of the item at the moment of sale (for accurate profit)
-  date: string;
+  unitPriceAtSale: number; 
+  totalPrice: number;      
+  costPriceAtSale: number; 
+  date: string;            // Exists: Used for Monthly tracking
+  category?: string;
 }
 
 export interface Expense {
   id: number;
   title: string;
   amount: number;
-  date: string;
+  date: string;            // Exists: Used for Monthly tracking
   notes?: string;
 }

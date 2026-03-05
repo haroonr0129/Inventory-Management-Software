@@ -1,42 +1,47 @@
 import React from 'react';
-import { TouchableOpacity, Text, StyleSheet, ActivityIndicator, ViewStyle } from 'react-native';
+import { TouchableOpacity, Text, StyleSheet, ViewStyle, TextStyle } from 'react-native';
 
+// 1. Add 'disabled?: boolean;' to the interface
 interface AppButtonProps {
   title: string;
   onPress: () => void;
   color?: string;
-  isLoading?: boolean;
-  style?: ViewStyle;
+  style?: ViewStyle | ViewStyle[] | any;
+  textStyle?: TextStyle | TextStyle[] | any;
+  disabled?: boolean; // <--- NEW 
 }
 
-export const AppButton: React.FC<AppButtonProps> = ({ title, onPress, color = '#2e7d32', isLoading = false, style }) => {
+export const AppButton: React.FC<AppButtonProps> = ({ 
+    title, 
+    onPress, 
+    color = '#007bff', 
+    style, 
+    textStyle, 
+    disabled // <--- NEW
+}) => {
   return (
-    <TouchableOpacity 
-      style={[styles.button, { backgroundColor: color }, style]} 
+    <TouchableOpacity
+      style={[styles.button, { backgroundColor: color }, style]}
       onPress={onPress}
-      disabled={isLoading}
+      disabled={disabled} // <--- NEW: Passes the disabled state to React Native
+      activeOpacity={0.7}
     >
-      {isLoading ? (
-        <ActivityIndicator color="#fff" />
-      ) : (
-        <Text style={styles.text}>{title}</Text>
-      )}
+      <Text style={[styles.text, textStyle]}>{title}</Text>
     </TouchableOpacity>
   );
 };
 
 const styles = StyleSheet.create({
-  button: {
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: 10,
+  button: { 
+      padding: 15, 
+      borderRadius: 8, 
+      alignItems: 'center', 
+      justifyContent: 'center',
+      marginTop: 10
   },
-  text: {
-    color: '#fff',
-    fontWeight: 'bold',
-    fontSize: 16,
-  },
+  text: { 
+      color: '#fff', 
+      fontWeight: 'bold', 
+      fontSize: 16 
+  }
 });

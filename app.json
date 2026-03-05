@@ -7,10 +7,13 @@
     }
   },
   "android": {
-      "package": "com.haroon.inventorymanager",
-      "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
-      }
+    "package": "com.haroon.inventorymanager",
+    "adaptiveIcon": {
+      "foregroundImage": "./assets/adaptive-icon.png",
+      "backgroundColor": "#ffffff"
     }
+  },
+  "plugins": [
+    "@react-native-community/datetimepicker"
+  ]
 }

@@ -1,150 +1,270 @@
-import React, { useState } from 'react';
-import { View, Text, TextInput, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import React, { useState, useMemo, useEffect } from 'react';
+import { View, Text, TextInput, StyleSheet, ScrollView, TouchableOpacity, Alert, FlatList } from 'react-native';
 import { useAppContext } from '../context/AppContext';
 import { AppButton } from '../components/AppButton';
 import { Card } from '../components/Card';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
 const SalesScreen = () => {
-  const { inventory, recordSale } = useAppContext();
+    const { inventory = [], sales = [], recordSale, deleteSaleRecord, categories = [] } = useAppContext();
   
-  const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
-  const [saleMethod, setSaleMethod] = useState<'quantity' | 'price'>('quantity');
-  const [inputValue, setInputValue] = useState('');
-  
-  const selectedItem = inventory.find(i => i.id === selectedItemId);
+    const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
+    const [selectedCategory, setSelectedCategory] = useState<string>('All');
+    const [saleMethod, setSaleMethod] = useState<'quantity' | 'price'>('quantity');
+    const [inputValue, setInputValue] = useState('');
 
-  const calculatedResult = () => {
-    if (!selectedItem || !inputValue) return 0;
-    const val = parseFloat(inputValue);
-    if (isNaN(val)) return 0;
+    const selectedItem = useMemo(() => inventory.find(i => i.id === selectedItemId) || null, [inventory, selectedItemId]);
 
-    // UPDATED: Use sellingPrice instead of price
-    if (saleMethod === 'quantity') {
-        return val * selectedItem.sellingPrice;
-    } else {
-        return val / selectedItem.sellingPrice;
-    }
-  };
+    const filteredInventory = useMemo(() => {
+        if (!inventory) return [];
+        if (selectedCategory === 'All') return inventory;
+        return inventory.filter(i => i.category === selectedCategory);
+    }, [inventory, selectedCategory]);
 
-  const handleSale = async () => {
-      if (!selectedItem) return;
-      const result = calculatedResult();
-      const inputVal = parseFloat(inputValue);
+    useEffect(() => {
+        setInputValue('');
+        setSaleMethod('quantity');
+    }, [selectedItemId]);
 
-      let finalQty = 0;
-      let finalPrice = 0;
+    const handleMethodChange = (method: 'quantity' | 'price') => {
+        setSaleMethod(method);
+        setInputValue('');
+    };
 
-      if (saleMethod === 'quantity') {
-          finalQty = inputVal;
-          finalPrice = result;
-      } else {
-          finalQty = result;
-          finalPrice = inputVal;
-      }
+    // STRICT SANITIZATION: Remove anything that is not a digit (0-9)
+    const handleInputSanitization = (text: string) => {
+        const sanitized = text.replace(/[^0-9]/g, '');
+        setInputValue(sanitized);
+    };
 
-      if (finalQty > selectedItem.quantity) {
-          Alert.alert("Stock Error", `Insufficient stock! Only ${selectedItem.quantity.toFixed(2)} ${selectedItem.unit} available.`);
-          return;
-      }
+    const saleCalculations = useMemo(() => {
+        if (!selectedItem) {
+            return { finalQty: 0, finalPrice: 0, isValid: false, errorMessage: 'Select an item to begin.' };
+        }
 
-      try {
-          await recordSale({
-              itemId: selectedItem.id,
-              itemName: selectedItem.name,
-              quantitySold: finalQty,
-              totalPrice: finalPrice,
-              date: new Date().toISOString(),
-              costPriceAtSale: 0 // Placeholder: The DB service calculates the real cost automatically
-          }, selectedItem.quantity);
-          
-          Alert.alert("Success", "Sale recorded successfully!");
-          setInputValue('');
-      } catch (e) {
-          Alert.alert("Error", "Could not record sale");
-          console.error(e);
-      }
-  };
+        // Treat input strictly as an Integer
+        const val = parseInt(inputValue, 10);
 
-  return (
-    <ScrollView style={styles.container}>
-      <Text style={styles.header}>New Sale</Text>
-      
-      <Text style={styles.label}>Select Item:</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selector}>
-        {inventory.map((item) => (
-            <TouchableOpacity 
-                key={item.id} 
-                onPress={() => { setSelectedItemId(item.id); setInputValue(''); }} 
-                style={[styles.itemChip, selectedItemId === item.id && styles.activeChip]}>
-                <Text style={selectedItemId === item.id ? styles.activeText : styles.text}>{item.name}</Text>
-            </TouchableOpacity>
-        ))}
-      </ScrollView>
+        if (!inputValue || isNaN(val) || val <= 0) {
+            return { finalQty: 0, finalPrice: 0, isValid: false, errorMessage: 'Enter a whole number greater than 0.' };
+        }
 
-      {selectedItem && (
-        <Card style={styles.formContainer}>
-            <View style={styles.infoBox}>
-                <Text style={styles.infoText}>Stock Available: {selectedItem.quantity.toFixed(2)} {selectedItem.unit}</Text>
-                {/* UPDATED: Display Selling Price */}
-                <Text style={styles.infoText}>Unit Price: {selectedItem.sellingPrice.toFixed(2)}/{selectedItem.unit}</Text>
-            </View>
+        if (selectedItem.sellingPrice <= 0) {
+            return { finalQty: 0, finalPrice: 0, isValid: false, errorMessage: 'This item has an invalid selling price.' };
+        }
 
-            <View style={styles.methodRow}>
-                <TouchableOpacity onPress={() => setSaleMethod('quantity')} style={[styles.methodBtn, saleMethod === 'quantity' && styles.activeMethod]}>
-                    <Text>By Quantity ({selectedItem.unit})</Text>
-                </TouchableOpacity>
+        let finalQty = 0;
+        let finalPrice = 0;
+
+        if (saleMethod === 'quantity') {
+            finalQty = val; // Strictly Integer
+            finalPrice = val * selectedItem.sellingPrice;
+        } else {
+            finalPrice = val; // Strictly Integer
+            // Calculate Float, strictly round to 4 decimal places to prevent floating-point drift
+            const rawQty = val / selectedItem.sellingPrice;
+            finalQty = Math.round(rawQty * 10000) / 10000; 
+        }
+
+        // Add 0.0001 epsilon to prevent floating point rejection for exact max quantities
+        if (finalQty > selectedItem.quantity + 0.0001) {
+            return { 
+                finalQty, 
+                finalPrice, 
+                isValid: false, 
+                errorMessage: `Insufficient stock. Only ${selectedItem.quantity.toFixed(2)} ${selectedItem.unit} available.` 
+            };
+        }
+
+        return { finalQty, finalPrice, isValid: true, errorMessage: null };
+    }, [inputValue, saleMethod, selectedItem]);
+
+    const handleSale = async () => {
+        if (!selectedItem || !saleCalculations.isValid) return;
+
+        try {
+            await recordSale({
+                itemId: selectedItem.id,
+                itemName: selectedItem.name,
+                quantitySold: saleCalculations.finalQty,
+                totalPrice: saleCalculations.finalPrice,
+                date: new Date().toISOString(),
+            }, selectedItem.quantity);
+            
+            Alert.alert("Success", "Sale recorded successfully!");
+            setInputValue('');
+        } catch (e) {
+            Alert.alert("Error", "Could not record the sale.");
+        }
+    };
+
+    const handleDeleteSale = (sale: any) => {
+        Alert.alert(
+            "Delete Sale", 
+            `Restore ${sale.quantitySold.toFixed(3)} stock?`, 
+            [
+                { text: "Cancel", style: "cancel" },
+                { text: "Delete & Restore", style: "destructive", onPress: () => deleteSaleRecord(sale) }
+            ]
+        );
+    };
+
+    return (
+        <View style={styles.container}>
+            <View style={styles.topSection}>
+                <Text style={styles.header}>New Sale</Text>
                 
-                {selectedItem.allowSaleByPrice === 1 && (
-                    <TouchableOpacity onPress={() => setSaleMethod('price')} style={[styles.methodBtn, saleMethod === 'price' && styles.activeMethod]}>
-                        <Text>By Total Price</Text>
-                    </TouchableOpacity>
+                <View style={{height: 40, marginBottom: 10}}>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                        <TouchableOpacity onPress={() => { setSelectedCategory('All'); setSelectedItemId(null); }} style={[styles.catChip, selectedCategory === 'All' && styles.activeCatChip]}>
+                            <Text style={selectedCategory === 'All' ? styles.activeText : styles.text}>All</Text>
+                        </TouchableOpacity>
+                        {(categories || []).map(cat => (
+                            <TouchableOpacity key={cat} onPress={() => { setSelectedCategory(cat); setSelectedItemId(null); }} style={[styles.catChip, selectedCategory === cat && styles.activeCatChip]}>
+                                <Text style={selectedCategory === cat ? styles.activeText : styles.text}>{cat}</Text>
+                            </TouchableOpacity>
+                        ))}
+                    </ScrollView>
+                </View>
+
+                <View style={{height: 50, marginBottom: 10}}>
+                    {filteredInventory.length > 0 ? (
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selector}>
+                            {filteredInventory.map((item) => (
+                                <TouchableOpacity key={item.id} onPress={() => setSelectedItemId(item.id)} style={[styles.itemChip, selectedItemId === item.id && styles.activeChip]}>
+                                    <Text style={selectedItemId === item.id ? styles.activeText : styles.text}>{item.name}</Text>
+                                </TouchableOpacity>
+                            ))}
+                        </ScrollView>
+                    ) : (
+                        <Text style={styles.placeholder}>No items in this category.</Text>
+                    )}
+                </View>
+
+                {selectedItem ? (
+                    <Card style={styles.formCard}>
+                        <View style={styles.infoBox}>
+                            <Text style={styles.infoText}>Available: {selectedItem.quantity.toFixed(2)} {selectedItem.unit}</Text>
+                            <Text style={styles.infoText}>Price: {Math.round(selectedItem.sellingPrice)} / {selectedItem.unit}</Text>
+                        </View>
+
+                        <View style={styles.methodRow}>
+                            <TouchableOpacity onPress={() => handleMethodChange('quantity')} style={[styles.methodBtn, saleMethod === 'quantity' && styles.activeMethod]}>
+                                <Text style={saleMethod === 'quantity' ? styles.activeMethodText : styles.methodText}>By Quantity (Whole {selectedItem.unit}s)</Text>
+                            </TouchableOpacity>
+
+                            {selectedItem.allowSaleByPrice === 1 && (
+                                <TouchableOpacity onPress={() => handleMethodChange('price')} style={[styles.methodBtn, saleMethod === 'price' && styles.activeMethod]}>
+                                    <Text style={saleMethod === 'price' ? styles.activeMethodText : styles.methodText}>By Total Price</Text>
+                                </TouchableOpacity>
+                            )}
+                        </View>
+
+                        <View style={styles.inputRow}>
+                            <View style={{flex: 1}}>
+                                <Text style={styles.inputLabel}>
+                                    {saleMethod === 'quantity' ? `Quantity (Whole Numbers)` : 'Total Received'}
+                                </Text>
+                                <TextInput 
+                                    style={styles.input} 
+                                    keyboardType="number-pad" 
+                                    value={inputValue} 
+                                    onChangeText={handleInputSanitization} 
+                                    placeholder="0"
+                                    placeholderTextColor="#999"
+                                />
+                            </View>
+                            
+                            <View style={styles.resultBox}>
+                                <Text style={styles.resultLabel}>
+                                    {saleMethod === 'quantity' ? 'To Charge:' : 'To Give (Auto):'}
+                                </Text>
+                                <Text style={styles.resultValue}>
+                                    {saleMethod === 'quantity' 
+                                        ? Math.round(saleCalculations.finalPrice) 
+                                        : `≈ ${saleCalculations.finalQty.toFixed(3)} ${selectedItem.unit}`
+                                    }
+                                </Text>
+                            </View>
+                        </View>
+
+                        {!saleCalculations.isValid && inputValue !== '' && (
+                            <Text style={styles.errorText}>{saleCalculations.errorMessage}</Text>
+                        )}
+
+                        <AppButton 
+                            title="CONFIRM SALE" 
+                            onPress={handleSale} 
+                            style={{marginTop: 10, opacity: saleCalculations.isValid ? 1 : 0.5}} 
+                            disabled={!saleCalculations.isValid}
+                        />
+                    </Card>
+                ) : (
+                    <Text style={styles.placeholder}>Select a product to begin selling.</Text>
                 )}
             </View>
 
-            <Text style={styles.label}>{saleMethod === 'quantity' ? `Enter Quantity to Sell (${selectedItem.unit})` : 'Enter Amount Received'}</Text>
-            <TextInput 
-                style={styles.input} 
-                keyboardType="numeric" 
-                value={inputValue} 
-                onChangeText={setInputValue} 
-                placeholder="0.00"
+            <Text style={styles.sectionHeader}>Recent Sales</Text>
+            <FlatList
+                data={sales}
+                keyExtractor={(item) => item.id.toString()}
+                renderItem={({ item }) => (
+                    <Card style={styles.saleItem}>
+                        <View style={styles.saleRow}>
+                            <View>
+                                <Text style={styles.saleTitle}>{item.itemName}</Text>
+                                <Text style={styles.saleDate}>{new Date(item.date).toLocaleString()}</Text>
+                                <Text style={styles.saleDetail}>
+                                    Qty: {item.quantitySold % 1 === 0 ? item.quantitySold : item.quantitySold.toFixed(3)} | Total: {Math.round(item.totalPrice)}
+                                </Text>
+                            </View>
+                            <TouchableOpacity onPress={() => handleDeleteSale(item)} style={styles.deleteBtn}>
+                                <Ionicons name="trash-outline" size={20} color="red" />
+                            </TouchableOpacity>
+                        </View>
+                    </Card>
+                )}
+                ListEmptyComponent={<Text style={styles.placeholder}>No sales history yet.</Text>}
             />
-
-            <View style={styles.resultBox}>
-                <Text style={styles.resultLabel}>
-                    {saleMethod === 'quantity' ? 'Total to Charge:' : 'Quantity to Give:'}
-                </Text>
-                <Text style={styles.resultValue}>
-                    {calculatedResult().toFixed(2)} {saleMethod === 'price' ? selectedItem.unit : ''}
-                </Text>
-            </View>
-
-            <AppButton title="CONFIRM SALE" onPress={handleSale} />
-        </Card>
-      )}
-    </ScrollView>
-  );
+        </View>
+    );
 };
 
+// ... keep existing StyleSheet
 const styles = StyleSheet.create({
-    container: { flex: 1, padding: 20, backgroundColor: '#f4f4f4' },
-    header: { fontSize: 24, fontWeight: 'bold', marginBottom: 20 },
-    label: { fontSize: 16, fontWeight: '600', marginBottom: 10, color: '#333' },
-    selector: { flexDirection: 'row', marginBottom: 20, height: 60 },
-    itemChip: { paddingHorizontal: 15, paddingVertical: 10, borderRadius: 20, backgroundColor: '#ddd', marginRight: 10, height: 40, justifyContent:'center' },
+    container: { flex: 1, padding: 15, backgroundColor: '#f4f4f4' },
+    topSection: { marginBottom: 10 },
+    header: { fontSize: 24, fontWeight: 'bold', marginBottom: 10 },
+    catChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 15, backgroundColor: '#ddd', marginRight: 8, justifyContent:'center' },
+    activeCatChip: { backgroundColor: '#007bff' },
+    selector: { flexDirection: 'row' },
+    itemChip: { paddingHorizontal: 15, paddingVertical: 8, borderRadius: 20, backgroundColor: '#e0e0e0', marginRight: 8, justifyContent:'center' },
     activeChip: { backgroundColor: '#333' },
     text: { color: '#000' },
     activeText: { color: '#fff' },
-    formContainer: { padding: 20 },
-    infoBox: { backgroundColor: '#e3f2fd', padding: 10, borderRadius: 5, marginBottom: 15 },
-    infoText: { color: '#1565c0', fontWeight: '500' },
-    methodRow: { flexDirection: 'row', marginBottom: 20 },
-    methodBtn: { flex: 1, padding: 12, alignItems: 'center', borderWidth: 1, borderColor: '#ddd', borderRadius: 4 },
-    activeMethod: { backgroundColor: '#e0e0e0', borderColor: '#bbb' },
-    input: { borderWidth: 1, padding: 15, borderRadius: 8, fontSize: 18, borderColor: '#ccc', marginBottom: 20 },
-    resultBox: { alignItems: 'center', marginBottom: 20 },
-    resultLabel: { fontSize: 16, color: '#666' },
-    resultValue: { fontSize: 28, fontWeight: 'bold', color: '#2e7d32' }
+    formCard: { padding: 15 },
+    infoBox: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 15, backgroundColor: '#e3f2fd', padding: 8, borderRadius: 5 },
+    infoText: { color: '#1565c0', fontWeight: 'bold' },
+    methodRow: { flexDirection: 'row', marginBottom: 15, backgroundColor: '#f0f0f0', borderRadius: 8, padding: 2 },
+    methodBtn: { flex: 1, padding: 10, alignItems: 'center', borderRadius: 6 },
+    activeMethod: { backgroundColor: '#fff', elevation: 2, shadowColor: '#000', shadowOffset: {width: 0, height: 1}, shadowOpacity: 0.1 },
+    methodText: { color: '#666', fontSize: 13, fontWeight: '500' },
+    activeMethodText: { color: '#000', fontWeight: 'bold', fontSize: 13 },
+    inputRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    inputLabel: { fontSize: 12, color: '#555', marginBottom: 5, fontWeight: '600' },
+    input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 12, fontSize: 18, backgroundColor: '#fff', color: '#000' },
+    resultBox: { alignItems: 'flex-end', flex: 1, justifyContent: 'center' },
+    resultLabel: { fontSize: 12, color: '#666', marginBottom: 2 },
+    resultValue: { fontSize: 24, fontWeight: 'bold', color: '#2e7d32' },
+    errorText: { color: '#d32f2f', fontSize: 12, marginTop: 8, fontWeight: '500', textAlign: 'center' },
+    sectionHeader: { fontSize: 18, fontWeight: 'bold', marginTop: 10, marginBottom: 5, color: '#444' },
+    saleItem: { padding: 12, marginVertical: 4 },
+    saleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    saleTitle: { fontSize: 16, fontWeight: 'bold', color: '#333' },
+    saleDate: { fontSize: 10, color: '#888', marginTop: 2, marginBottom: 4 },
+    saleDetail: { fontSize: 14, color: '#2e7d32', fontWeight: '500' },
+    deleteBtn: { padding: 10, backgroundColor: '#ffebee', borderRadius: 20 },
+    placeholder: { color: '#888', fontStyle: 'italic', textAlign: 'center', marginTop: 20 }
 });
 
 export default SalesScreen;

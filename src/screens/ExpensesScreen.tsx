@@ -1,103 +1,111 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, StyleSheet, FlatList, Modal, TouchableOpacity, Alert } from 'react-native';
+import { View, FlatList, Text, StyleSheet, Modal, TouchableOpacity, TextInput, Alert, ActivityIndicator } from 'react-native';
 import { useAppContext } from '../context/AppContext';
-import { Card } from '../components/Card';       
-import { AppButton } from '../components/AppButton'; 
-import Ionicons from 'react-native-vector-icons/Ionicons';
+import { Card } from '../components/Card';
+import { AppButton } from '../components/AppButton';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Formik } from 'formik';
 import * as Yup from 'yup';
 
 const ExpensesScreen = () => {
-  const { expenses, recordExpense } = useAppContext();
+  const { isDBLoading, expenses = [], recordExpense, deleteExpenseRecord } = useAppContext();
   const [modalVisible, setModalVisible] = useState(false);
 
   const validationSchema = Yup.object().shape({
-    title: Yup.string().required('Title is required'),
-    amount: Yup.number().required('Amount is required').positive(),
-    notes: Yup.string().optional(),
+    title: Yup.string().required('Required'),
+    amount: Yup.number().required('Required').positive('Must be > 0').integer('Whole numbers only'),
+    notes: Yup.string()
   });
+
+  const handleDelete = (id: number) => {
+      Alert.alert("Delete", "Are you sure?", [
+          { text: "Cancel", style: "cancel" },
+          { text: "Delete", style: "destructive", onPress: () => deleteExpenseRecord(id) }
+      ]);
+  };
+
+  if (isDBLoading) {
+      return <View style={styles.center}><ActivityIndicator size="large" color="#f44336" /></View>;
+  }
 
   return (
     <View style={styles.container}>
-      <View style={styles.headerRow}>
-        <Text style={styles.headerTitle}>Shop Expenses</Text>
-        <TouchableOpacity onPress={() => setModalVisible(true)}>
-            <Ionicons name="add-circle" size={40} color="#d32f2f" />
-        </TouchableOpacity>
-      </View>
+      <AppButton title="+ Add Expense" onPress={() => setModalVisible(true)} color="#f44336" />
 
       <FlatList
-        data={expenses}
+        data={expenses || []}
         keyExtractor={(item) => item.id.toString()}
         renderItem={({ item }) => (
-          <Card> 
-            <View style={styles.expenseRow}>
-                <View>
-                    <Text style={styles.expenseTitle}>{item.title}</Text>
+          <Card>
+            <View style={styles.cardRow}>
+                <View style={{flex: 1}}>
+                    <Text style={styles.title}>{item.title}</Text>
                     <Text style={styles.date}>{new Date(item.date).toLocaleDateString()}</Text>
                     {item.notes ? <Text style={styles.notes}>{item.notes}</Text> : null}
                 </View>
-                <Text style={styles.amount}>-{item.amount.toFixed(2)}</Text>
+                <View style={{alignItems: 'flex-end'}}>
+                    <Text style={styles.amount}>{Math.round(item.amount)}</Text>
+                    <TouchableOpacity onPress={() => handleDelete(item.id)} style={{marginTop: 5, padding: 5}}>
+                        <Ionicons name="trash-outline" size={20} color="red" />
+                    </TouchableOpacity>
+                </View>
             </View>
           </Card>
         )}
+        ListEmptyComponent={<Text style={styles.placeholder}>No expenses recorded yet.</Text>}
       />
 
-      {/* Modal for Adding Expense */}
       <Modal visible={modalVisible} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
             <View style={styles.modalContent}>
-                <Text style={styles.modalHeader}>Add New Expense</Text>
-                
+                <Text style={styles.header}>Add Expense</Text>
                 <Formik
                     initialValues={{ title: '', amount: '', notes: '' }}
                     validationSchema={validationSchema}
                     onSubmit={async (values, { resetForm }) => {
-                        try {
-                            // recordExpense automatically handles the DB connection now
-                            await recordExpense({
-                                title: values.title,
-                                amount: parseFloat(values.amount),
-                                date: new Date().toISOString(),
-                                notes: values.notes
-                            });
-                            Alert.alert("Success", "Expense added!");
-                            resetForm();
-                            setModalVisible(false);
-                        } catch (error) {
-                            Alert.alert("Error", "Could not save expense");
-                        }
+                        await recordExpense({
+                            title: values.title,
+                            // Ensure parsing to an integer before saving
+                            amount: parseInt(values.amount, 10), 
+                            date: new Date().toISOString(),
+                            notes: values.notes
+                        });
+                        resetForm();
+                        setModalVisible(false);
                     }}
                 >
-                    {({ handleChange, handleSubmit, values, errors, touched }) => (
+                    {({ handleChange, handleSubmit, values, setFieldValue, errors, touched }) => (
                         <View>
                             <TextInput 
-                                placeholder="Expense Title (e.g. Electricity)" 
+                                placeholder="Title" 
+                                placeholderTextColor="#999" 
                                 style={styles.input} 
                                 onChangeText={handleChange('title')} 
                                 value={values.title} 
                             />
-                            {touched.title && errors.title && <Text style={styles.errorText}>{errors.title}</Text>}
+                            {touched.title && errors.title && <Text style={styles.errorText}>{String(errors.title)}</Text>}
 
                             <TextInput 
-                                placeholder="Amount " 
-                                keyboardType="numeric" 
+                                placeholder="Amount (Whole Number)" 
+                                placeholderTextColor="#999" 
+                                keyboardType="number-pad" 
                                 style={styles.input} 
-                                onChangeText={handleChange('amount')} 
+                                // Auto-strip decimals and non-numeric characters
+                                onChangeText={(val) => setFieldValue('amount', val.replace(/[^0-9]/g, ''))} 
                                 value={values.amount} 
                             />
-                            {touched.amount && errors.amount && <Text style={styles.errorText}>{errors.amount}</Text>}
+                            {touched.amount && errors.amount && <Text style={styles.errorText}>{String(errors.amount)}</Text>}
 
                             <TextInput 
                                 placeholder="Notes (Optional)" 
+                                placeholderTextColor="#999" 
                                 style={styles.input} 
                                 onChangeText={handleChange('notes')} 
                                 value={values.notes} 
                             />
 
-                            <AppButton title="Save Expense" onPress={() => handleSubmit()} color="#d32f2f" />
-                            
-                            <TouchableOpacity onPress={() => setModalVisible(false)} style={styles.cancelBtn}>
+                            <AppButton title="Save Expense" onPress={() => handleSubmit()} color="#f44336" />
+                            <TouchableOpacity style={styles.cancelBtn} onPress={() => setModalVisible(false)}>
                                 <Text style={styles.cancelText}>Cancel</Text>
                             </TouchableOpacity>
                         </View>
@@ -111,22 +119,21 @@ const ExpensesScreen = () => {
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, backgroundColor: '#f8f9fa' },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },
-  headerTitle: { fontSize: 24, fontWeight: 'bold', color: '#333' },
-  expenseRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  expenseTitle: { fontSize: 18, fontWeight: 'bold', color: '#333' },
-  date: { fontSize: 12, color: '#666', marginTop: 2 },
-  notes: { fontSize: 12, color: '#888', marginTop: 2, fontStyle: 'italic' },
-  amount: { fontSize: 18, fontWeight: 'bold', color: '#d32f2f' },
+  container: { flex: 1, padding: 15, backgroundColor: '#f5f5f5' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  cardRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  title: { fontSize: 18, fontWeight: 'bold' },
+  date: { color: '#888', fontSize: 12, marginTop: 2 },
+  notes: { color: '#666', fontSize: 14, marginTop: 4, fontStyle: 'italic' },
+  amount: { fontSize: 18, color: '#d32f2f', fontWeight: 'bold' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 20 },
   modalContent: { backgroundColor: '#fff', padding: 20, borderRadius: 10 },
-  modalHeader: { fontSize: 20, fontWeight: 'bold', marginBottom: 20, textAlign: 'center' },
-  input: { borderWidth: 1, borderColor: '#ddd', padding: 12, borderRadius: 8, marginBottom: 10, fontSize: 16 },
+  input: { borderWidth: 1, borderColor: '#ccc', padding: 12, marginBottom: 10, borderRadius: 8, fontSize: 16, color: '#000' },
   errorText: { color: 'red', fontSize: 12, marginBottom: 5 },
-  cancelBtn: { marginTop: 10, alignItems: 'center' },
-  cancelText: { color: '#666' }
+  cancelBtn: { marginTop: 15, alignItems: 'center', padding: 10 },
+  header: { fontSize: 22, fontWeight: 'bold', marginBottom: 15, textAlign: 'center' },
+  cancelText: { color: 'red', fontSize: 16 },
+  placeholder: { textAlign: 'center', color: '#888', marginTop: 20, fontStyle: 'italic' }
 });
 
 export default ExpensesScreen;
-
